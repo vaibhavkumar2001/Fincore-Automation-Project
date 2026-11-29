@@ -13,6 +13,9 @@ export default defineConfig({
   testDir,
   timeout: 30000,
 
+  // Console output (list) plus an HTML report that CI uploads as an artifact
+  reporter: [['list'], ['html', { open: 'never' }]],
+
   webServer: [
     // Normal server: no artificial delay, used by all regular tests
     {
