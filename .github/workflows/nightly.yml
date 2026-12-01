@@ -1,0 +1,89 @@
+name: Nightly Sharded Tests
+
+on:
+  # Runs every night at 02:00 IST (20:30 UTC of the previous day)
+  schedule:
+    - cron: '30 20 * * *'
+  # Allows running it manually from the Actions tab
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Shard ${{ matrix.shardIndex }} of ${{ matrix.shardTotal }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Let all shards finish even if one of them fails
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2, 3]
+        shardTotal: [3]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Generate BDD specs, then run only this machine's share of the tests.
+      # The blob reporter output can be merged later (CLI flag overrides the config reporter).
+      - name: Run tests (shard)
+        run: npx bddgen && npx playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }} --reporter=blob
+
+      # Unique artifact name per shard (upload-artifact v4 does not allow duplicates)
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-report-${{ matrix.shardIndex }}
+          path: blob-report/
+          retention-days: 1
+
+  merge-reports:
+    name: Merge reports
+    # Run even if some shards failed, so we still get a combined report
+    if: ${{ !cancelled() }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PLAYWRIGHT_HTML_OPEN: never
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Download all shard blobs into one folder
+      - name: Download blob reports
+        uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+
+      # Combine the shard blobs into a single HTML report in playwright-report/
+      - name: Merge into one HTML report
+        run: npx playwright merge-reports --reporter html ./all-blob-reports
+
+      - name: Upload merged HTML report
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-merged
+          path: playwright-report/
+          retention-days: 14
