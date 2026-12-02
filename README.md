@@ -25,6 +25,41 @@ Full approach, risks and limitations: [docs/test-strategy.md](docs/test-strategy
 | Performance | k6 |
 | CI | GitHub Actions |
 
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Tests["Test layer"]
+        F[Gherkin features] --> S[Step definitions]
+        S --> C[ApiClient]
+        S --> Z[zod contracts]
+        S --> D[Data factories]
+        K[k6 load scripts]
+    end
+
+    subgraph App["System under test (Express, in-memory)"]
+        A[Auth middleware]
+        I[Idempotency middleware]
+        AC[Accounts]
+        T[Transfers + account locks]
+        P[Payments state machine]
+    end
+
+    C -->|HTTP| A
+    K -->|HTTP| A
+    A --> AC
+    A --> I
+    I --> T
+    I --> P
+
+    subgraph CI["GitHub Actions"]
+        PR[PR workflow]
+        N[Nightly 3 shards + merge]
+    end
+
+    CI -.->|runs| Tests
+```
+
 ## Project structure
 
 ```
